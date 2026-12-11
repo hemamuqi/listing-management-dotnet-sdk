@@ -68,7 +68,7 @@ function scalarValue(name) {
   if (name === 'DateTime') return '2026-01-02T03:04:05+00:00';
   if (name === 'Time') return '12:34:56';
   if (name === 'Duration') return 'PT1S';
-  if (name === 'Decimal') return '1';
+  if (name === 'Decimal') return 1;
   if (name === 'Long') return 1;
   if (name === 'Percentage') return '1';
   if (name === 'HttpOrHttpsUrl' || name === 'HttpsUrl') return 'https://example.com';

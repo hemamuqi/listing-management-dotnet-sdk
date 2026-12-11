@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using System.Xml;
 using Microsoft.Kiota.Abstractions;
 using Microsoft.Kiota.Abstractions.Serialization;
 using Microsoft.Kiota.Serialization.Json;
@@ -195,6 +196,8 @@ static object? GraphqlInput(JsonElement value, Type type)
     if (target == typeof(int)) return value.GetInt32();
     if (target == typeof(long)) return value.GetInt64();
     if (target == typeof(double)) return value.GetDouble();
+    if (target == typeof(decimal)) return value.ValueKind == JsonValueKind.String
+        ? decimal.Parse(value.GetString()!, CultureInfo.InvariantCulture) : value.GetDecimal();
     if (target == typeof(bool)) return value.GetBoolean();
     if (target == typeof(DateTimeOffset)) return value.GetDateTimeOffset();
     if (target.IsEnum) return Enum.GetNames(target).Select(name => Enum.Parse(target, name))
@@ -249,6 +252,8 @@ static object? GraphqlOutput(object? value, JsonElement expected)
     }
     if (value is decimal decimalValue && expected.ValueKind == JsonValueKind.String)
         return decimalValue.ToString(CultureInfo.InvariantCulture);
+    if (value is TimeSpan duration && expected.ValueKind == JsonValueKind.String)
+        return XmlConvert.ToString(duration);
     return value;
 }
 
@@ -283,7 +288,7 @@ static object?[] Bind(MethodInfo method, JsonElement testCase)
             continue;
         }
         var requestBody = testCase.GetProperty("body");
-        if (parameter.Name == "fileContent" && requestBody.ValueKind == JsonValueKind.Object &&
+        if (parameter.Name is "fileContent" or "imageContent" && requestBody.ValueKind == JsonValueKind.Object &&
             requestBody.TryGetProperty("dataBase64", out var base64))
         { values.Add(new MemoryStream(Convert.FromBase64String(base64.GetString()!))); continue; }
         if (parameter.Name == "fileName" && requestBody.ValueKind == JsonValueKind.Object)

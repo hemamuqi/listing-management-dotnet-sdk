@@ -642,7 +642,7 @@ test('runner checks Guzzle transport error status and body separately from decod
   }
 });
 
-test('GraphQL Decimal fixtures use string-encoded values', async () => {
+test('GraphQL Decimal fixtures use numeric values', async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-decimal-'));
   try {
     const schema = path.join(folder, 'schema.graphqls');
@@ -650,16 +650,18 @@ test('GraphQL Decimal fixtures use string-encoded values', async () => {
     fs.mkdirSync(operations);
     fs.writeFileSync(
       schema,
-      'scalar Decimal scalar Long type Query { item: Item! } type Item { value: Decimal! count: Long! }'
+      'scalar Decimal scalar Long type Query { item(value: Decimal): Item! } type Item { value: Decimal! count: Long! }'
     );
     fs.writeFileSync(
       path.join(operations, 'item.graphql'),
-      'query GetItem { item { value count } }'
+      'query GetItem($value: Decimal) { item(value: $value) { value count } }'
     );
     const [typed, raw] = await makeGraphqlCases(operations, schema);
-    assert.deepEqual(typed.response.data.item, { value: '1', count: 1 });
-    assert.deepEqual(raw.response.data.item, { value: '1', count: 1 });
-    assert.equal(typed.mockResponse.data.item.value, '1');
+    assert.deepEqual(typed.body.variables, { value: 1 });
+    assert.deepEqual(raw.body.variables, { value: 1 });
+    assert.deepEqual(typed.response.data.item, { value: 1, count: 1 });
+    assert.deepEqual(raw.response.data.item, { value: 1, count: 1 });
+    assert.equal(typed.mockResponse.data.item.value, 1);
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
