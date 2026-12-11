@@ -102,6 +102,7 @@ test('case generation samples OpenAPI references for request and response', () =
     assert.equal(cases.length, 2);
     assert.equal(cases[0].path, '/v1/items');
     assert.equal(cases[0].hasRequestBody, true);
+    assert.equal(cases[0].requestMediaType, 'application/json');
     assert.deepEqual(cases[0].body, { name: 'sample' });
     assert.deepEqual(cases[0].response, { name: 'sample' });
     assert.equal(cases[1].status, 400);
@@ -141,6 +142,7 @@ test('case generation creates a binary multipart fixture from the upload schema'
         }
       })
     );
+    assert.equal(makeCases(specFile)[0].requestMediaType, 'multipart/form-data');
     assert.deepEqual(makeCases(specFile)[0].body, {
       mediaType: 'multipart/form-data',
       part: 'file',
@@ -181,6 +183,7 @@ test('case generation makes octet-stream bytes match Content-Length', () => {
       })
     );
     const fixture = makeCases(specFile)[0];
+    assert.equal(fixture.requestMediaType, 'application/octet-stream');
     assert.equal(fixture.parameters[0].value, String(Buffer.byteLength('contract-upload')));
     assert.equal(fixture.parameters[1].value, 'application/octet-stream');
     assert.deepEqual(fixture.body, {
@@ -642,28 +645,35 @@ test('runner checks Guzzle transport error status and body separately from decod
   }
 });
 
-test('GraphQL Decimal fixtures use string-encoded values', async () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-decimal-'));
-  try {
-    const schema = path.join(folder, 'schema.graphqls');
-    const operations = path.join(folder, 'operations');
-    fs.mkdirSync(operations);
-    fs.writeFileSync(
-      schema,
-      'scalar Decimal scalar Long type Query { item: Item! } type Item { value: Decimal! count: Long! }'
-    );
-    fs.writeFileSync(
-      path.join(operations, 'item.graphql'),
-      'query GetItem { item { value count } }'
-    );
-    const [typed, raw] = await makeGraphqlCases(operations, schema);
-    assert.deepEqual(typed.response.data.item, { value: '1', count: 1 });
-    assert.deepEqual(raw.response.data.item, { value: '1', count: 1 });
-    assert.equal(typed.mockResponse.data.item.value, '1');
-  } finally {
-    fs.rmSync(folder, { recursive: true, force: true });
-  }
-});
+for (const [numericDecimal, value] of [
+  [false, '1'],
+  [true, 1]
+]) {
+  test(`GraphQL Decimal fixtures use ${numericDecimal ? 'numeric' : 'string-encoded'} values`, async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-decimal-'));
+    try {
+      const schema = path.join(folder, 'schema.graphqls');
+      const operations = path.join(folder, 'operations');
+      fs.mkdirSync(operations);
+      fs.writeFileSync(
+        schema,
+        'scalar Decimal scalar Long type Query { item(value: Decimal): Item! } type Item { value: Decimal! count: Long! }'
+      );
+      fs.writeFileSync(
+        path.join(operations, 'item.graphql'),
+        'query GetItem($value: Decimal) { item(value: $value) { value count } }'
+      );
+      const [typed, raw] = await makeGraphqlCases(operations, schema, { numericDecimal });
+      assert.deepEqual(typed.body.variables, { value });
+      assert.deepEqual(raw.body.variables, { value });
+      assert.deepEqual(typed.response.data.item, { value, count: 1 });
+      assert.deepEqual(raw.response.data.item, { value, count: 1 });
+      assert.equal(typed.mockResponse.data.item.value, value);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+}
 
 test('GraphQL fixtures include optional variables and fields without recursive inputs', async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-optional-'));
@@ -710,6 +720,7 @@ test('GraphQL fixtures exercise mock HTTP and decoded SDK results', async () => 
     assert.equal(fixture.id, 'graphql:GetItem:typed');
     assert.equal(rawFixture.id, 'graphql:GetItem:raw');
     assert.equal(fixture.rootField, 'item');
+    assert.equal(fixture.documentStem, 'item');
     assert.deepEqual(rawFixture.body, fixture.body);
     assert.deepEqual(rawFixture.response, fixture.response);
     assert.deepEqual(fixture.body.variables, { id: 'contract-value' });
@@ -783,7 +794,7 @@ test('GraphQL fixtures exercise mock HTTP and decoded SDK results', async () => 
           change.startsWith('typed-') ? /  typed: 0\/1 passed/ : /  typed: 1\/1 passed/
         );
         if (change.startsWith('typed-')) assert.match(output, /  raw: 1\/1 passed/);
-        assert.match(output, /SDK function: getItemAsync \(typed, via Future bridge\)/);
+        assert.match(output, /SDK function: typed wrapper for GetItem/);
         assert.match(output, /SDK function: executeRawUnsafe \(raw\)/);
         assert.match(output, /Mock request:.*Mock response:.*SDK request:.*SDK response:/s);
       }
@@ -882,6 +893,18 @@ test('runner CLI requires definitions and an adapter command', () => {
   assert.throws(
     () => parseArgs(['--graphql-operations', 'operations', '--', 'java']),
     /both --graphql/
+  );
+  assert.equal(
+    parseArgs([
+      '--graphql-numeric-decimal',
+      '--graphql-operations',
+      'operations',
+      '--graphql-schema',
+      'schema.graphqls',
+      '--',
+      'dotnet'
+    ]).graphqlNumericDecimal,
+    true
   );
 });
 

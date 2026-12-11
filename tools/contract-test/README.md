@@ -323,6 +323,7 @@ From the .NET SDK repository root, with .NET 10 and Node.js 22 installed:
 npm ci --prefix /path/to/shared/tools/contract-test
 node /path/to/shared/tools/contract-test/lib/runner.cjs \
   --spec-directory specs/openapi \
+  --graphql-numeric-decimal \
   --graphql-schema specs/eBay_Graph.graphqls \
   --graphql-operations EBay.AccountManagement/graphql/operations -- \
   dotnet run --project /path/to/shared/tools/contract-test/adapters/dotnet/ContractAdapter.csproj \

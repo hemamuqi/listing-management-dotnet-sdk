@@ -2,6 +2,8 @@ using System.Collections;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml;
 using Microsoft.Kiota.Abstractions;
 using Microsoft.Kiota.Abstractions.Serialization;
 using Microsoft.Kiota.Serialization.Json;
@@ -195,6 +197,8 @@ static object? GraphqlInput(JsonElement value, Type type)
     if (target == typeof(int)) return value.GetInt32();
     if (target == typeof(long)) return value.GetInt64();
     if (target == typeof(double)) return value.GetDouble();
+    if (target == typeof(decimal)) return value.ValueKind == JsonValueKind.String
+        ? decimal.Parse(value.GetString()!, CultureInfo.InvariantCulture) : value.GetDecimal();
     if (target == typeof(bool)) return value.GetBoolean();
     if (target == typeof(DateTimeOffset)) return value.GetDateTimeOffset();
     if (target.IsEnum) return Enum.GetNames(target).Select(name => Enum.Parse(target, name))
@@ -249,6 +253,8 @@ static object? GraphqlOutput(object? value, JsonElement expected)
     }
     if (value is decimal decimalValue && expected.ValueKind == JsonValueKind.String)
         return decimalValue.ToString(CultureInfo.InvariantCulture);
+    if (value is TimeSpan duration && expected.ValueKind == JsonValueKind.String)
+        return XmlConvert.ToString(duration);
     return value;
 }
 
@@ -283,7 +289,7 @@ static object?[] Bind(MethodInfo method, JsonElement testCase)
             continue;
         }
         var requestBody = testCase.GetProperty("body");
-        if (parameter.Name == "fileContent" && requestBody.ValueKind == JsonValueKind.Object &&
+        if (parameter.Name is "fileContent" or "imageContent" && requestBody.ValueKind == JsonValueKind.Object &&
             requestBody.TryGetProperty("dataBase64", out var base64))
         { values.Add(new MemoryStream(Convert.FromBase64String(base64.GetString()!))); continue; }
         if (parameter.Name == "fileName" && requestBody.ValueKind == JsonValueKind.Object)
@@ -340,10 +346,23 @@ static object? Serialize(object? value)
         using var writer = new JsonSerializationWriter();
         writer.WriteObjectValue(null, model);
         using var document = JsonDocument.Parse(writer.GetSerializedContent());
-        return document.RootElement.Clone();
+        return NormalizeJson(document.RootElement);
     }
     return value;
 }
+
+static object? NormalizeJson(JsonElement element) => element.ValueKind switch
+{
+    JsonValueKind.Object => element.EnumerateObject().ToDictionary(p => p.Name, p => NormalizeJson(p.Value)),
+    JsonValueKind.Array => element.EnumerateArray().Select(NormalizeJson).ToArray(),
+    JsonValueKind.String => NormalizeUtcTimestamp(element.GetString()!),
+    _ => element.Clone()
+};
+
+static string NormalizeUtcTimestamp(string value) =>
+    Regex.IsMatch(value, @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?\+00:00$")
+        ? value[..^6] + "Z"
+        : value;
 
 static string Key(string name) => new(name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
